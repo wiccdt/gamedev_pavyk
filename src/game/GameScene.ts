@@ -4,6 +4,7 @@ import {
   PHASE_THREE_CONFIG,
   PHASE_TWO_CONFIG,
 } from './phaseConfig';
+import { reachGoal } from '../analytics';
 
 const WALL_WIDTH = 24;
 const PLAYER_RADIUS = 14;
@@ -578,6 +579,11 @@ export class GameScene extends Phaser.Scene {
 
     if (!this.butterfliesActive) {
       this.butterfliesActive = true;
+      reachGoal('phase_start', {
+        phase: 3,
+        flies_eaten: this.score,
+        elapsed_sec: Math.round(this.elapsedGameTime),
+      });
       this.nextButterflyY =
         this.player.y - this.scale.height * PHASE_THREE_CONFIG.firstButterflyLeadScreens;
       this.phaseWarning.setText(PHASE_THREE_CONFIG.warningText);
@@ -671,6 +677,11 @@ export class GameScene extends Phaser.Scene {
       });
       this.bonusPoints += PHASE_THREE_CONFIG.scoreValue;
       this.updateScoreText();
+      reachGoal('bonus_caught', {
+        type: 'butterfly',
+        phase: this.butterfliesActive ? 3 : 1,
+        score: this.getCurrentPoints(),
+      });
       return false;
     });
   }
@@ -680,6 +691,11 @@ export class GameScene extends Phaser.Scene {
 
     if (!this.ladybugsActive) {
       this.ladybugsActive = true;
+      reachGoal('phase_start', {
+        phase: 4,
+        flies_eaten: this.score,
+        elapsed_sec: Math.round(this.elapsedGameTime),
+      });
       this.nextLadybugY =
         this.player.y - this.scale.height * PHASE_FOUR_CONFIG.firstLadybugLeadScreens;
       this.ladybugWarning.setAlpha(1);
@@ -759,6 +775,11 @@ export class GameScene extends Phaser.Scene {
       this.hasShield = true;
       this.shieldRemaining = PHASE_FOUR_CONFIG.shieldDurationSeconds;
       this.shieldAura.setPosition(this.player.x, this.player.y).setVisible(true);
+      reachGoal('bonus_caught', {
+        type: 'ladybug',
+        phase: 4,
+        score: this.getCurrentPoints(),
+      });
       return false;
     });
   }
@@ -977,6 +998,8 @@ export class GameScene extends Phaser.Scene {
     this.gameStarted = true;
     this.menuOverlay.setVisible(false);
     this.mobileControls?.setVisible(this.isMobile);
+    reachGoal('game_start', { input_mode: this.isMobile ? 'mobile' : 'desktop' });
+    reachGoal('phase_start', { phase: 1 });
   }
 
   private loadPersonalRecord(): number | null {
@@ -1037,6 +1060,14 @@ export class GameScene extends Phaser.Scene {
     if (this.paused) {
       this.isReeling = false;
       this.reelingPointerId = null;
+      reachGoal('game_pause', {
+        elapsed_sec: Math.round(this.elapsedGameTime),
+        phase: this.ladybugsActive ? 4 : this.butterfliesActive ? 3 : this.spikesActive ? 2 : 1,
+      });
+    } else {
+      reachGoal('game_resume', {
+        elapsed_sec: Math.round(this.elapsedGameTime),
+      });
     }
     this.mobileControls?.setVisible(this.gameStarted && !this.gameOver && !this.paused);
   }
@@ -1166,6 +1197,11 @@ export class GameScene extends Phaser.Scene {
 
     if (!this.spikesActive) {
       this.spikesActive = true;
+      reachGoal('phase_start', {
+        phase: 2,
+        flies_eaten: this.score,
+        elapsed_sec: Math.round(this.elapsedGameTime),
+      });
       this.nextSpikeY = this.player.y - this.scale.height * PHASE_TWO_CONFIG.firstSpikeLeadScreens;
       this.phaseWarning.setAlpha(1);
       this.warningRemaining =
@@ -1263,10 +1299,14 @@ export class GameScene extends Phaser.Scene {
       this.hasShield = false;
       this.shieldRemaining = 0;
       this.shieldAura.setVisible(false);
+      reachGoal('shield_used', {
+        elapsed_sec: Math.round(this.elapsedGameTime),
+        phase: 4,
+      });
       return;
     }
 
-    this.endGame(PHASE_TWO_CONFIG.collisionMessage);
+    this.endGame(PHASE_TWO_CONFIG.collisionMessage, 'spike');
   }
 
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
@@ -1326,6 +1366,7 @@ export class GameScene extends Phaser.Scene {
 
       this.attachTo(nearestAnchor);
       this.isReeling = true;
+      reachGoal('anchor_attached', { input_mode: this.isMobile ? 'mobile' : 'desktop' });
       if (this.isMobile && pointer.wasTouch) {
         this.reelingPointerId = pointer.id;
       }
@@ -1602,11 +1643,16 @@ export class GameScene extends Phaser.Scene {
       });
       this.score += 1;
       this.updateScoreText();
+      reachGoal('fly_caught', {
+        flies_eaten: this.score,
+        phase: this.ladybugsActive ? 4 : this.butterfliesActive ? 3 : this.spikesActive ? 2 : 1,
+        score: this.getCurrentPoints(),
+      });
       return false;
     });
   }
 
-  private endGame(message = 'Вода поймала паука!'): void {
+  private endGame(message = 'Вода поймала паука!', reason = 'water'): void {
     this.gameOver = true;
     this.cameras.main.shake(200, 0.01);
     this.paused = false;
@@ -1626,6 +1672,14 @@ export class GameScene extends Phaser.Scene {
     this.gameOverText.setText(
       `${message}\nСъедено мух: ${this.score}    Очки: ${this.finalScore}`,
     );
+    reachGoal('game_over', {
+      reason,
+      elapsed_sec: Math.round(this.elapsedGameTime),
+      flies_eaten: this.score,
+      score: this.finalScore,
+      max_height: Math.round(this.maxHeightReached),
+      phase: this.ladybugsActive ? 4 : this.butterfliesActive ? 3 : this.spikesActive ? 2 : 1,
+    });
     const previousRecord = this.loadPersonalRecord();
     const isNewRecord =
       !this.recordUnavailable &&
@@ -1636,6 +1690,10 @@ export class GameScene extends Phaser.Scene {
         .setText('Не удалось сохранить рекорд')
         .setColor('#fca5a5');
     } else if (isNewRecord) {
+      reachGoal('new_record', {
+        score: this.finalScore,
+        previous_record: previousRecord ?? 0,
+      });
       this.gameOverRecordText
         .setText(
           `НОВЫЙ РЕКОРД! Поздравляем!\n` +
